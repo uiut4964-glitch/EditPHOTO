@@ -1,3 +1,4 @@
+
 name: Build APK
 
 on:
@@ -7,13 +8,38 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unzip project
+      - name: Extract project
+        shell: bash
         run: |
-          mkdir proj
-          for f in *.zip; do unzip -o "$f" -d proj; done
+          set -e
+          mkdir -p "$RUNNER_TEMP/project"
+
+          found=false
+          for f in *.zip; do
+            if [ -f "$f" ]; then
+              unzip -oq "$f" -d "$RUNNER_TEMP/project"
+              found=true
+            fi
+          done
+
+          if [ "$found" != "true" ]; then
+            echo "No project ZIP file found"
+            exit 1
+          fi
+
+          if [ -f "$RUNNER_TEMP/project/proj/settings.gradle.kts" ] || [ -f "$RUNNER_TEMP/project/proj/settings.gradle" ]; then
+            echo "PROJECT_DIR=$RUNNER_TEMP/project/proj" >> "$GITHUB_ENV"
+          elif [ -f "$RUNNER_TEMP/project/settings.gradle.kts" ] || [ -f "$RUNNER_TEMP/project/settings.gradle" ]; then
+            echo "PROJECT_DIR=$RUNNER_TEMP/project" >> "$GITHUB_ENV"
+          else
+            echo "Gradle settings file not found"
+            find "$RUNNER_TEMP/project" -maxdepth 4 -type f
+            exit 1
+          fi
 
       - uses: actions/setup-java@v4
         with:
@@ -24,10 +50,10 @@ jobs:
         with:
           gradle-version: 8.9
 
-      - name: Build
-        run: gradle -p proj assembleDebug --no-daemon
+      - name: Build APK
+        run: gradle -p "$PROJECT_DIR" assembleDebug --no-daemon
 
       - uses: actions/upload-artifact@v4
         with:
           name: PhotoRecolor-APK
-          path: proj/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
